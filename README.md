@@ -1,0 +1,110 @@
+# mock-services-simulator
+
+A single unified Express service that simulates a configurable number of virtual microservices with real dependency health monitoring, powered by [proactive-deps](https://www.npmjs.com/package/proactive-deps).
+
+Created for testing aspects of [Depsera](https://github.com/copperbox/depsera).
+
+## Quick Start
+
+```bash
+npm install
+npm start
+```
+
+The server starts on port 5000 (default). Visit `http://localhost:5000/` for a full service index.
+
+## How It Works
+
+Instead of running separate processes, the server generates a **dependency tree** of virtual services organized into 4 architectural layers:
+
+| Layer | Category | Examples |
+|-------|----------|----------|
+| 0 | data | `user-db`, `product-db`, `session-cache` |
+| 1 | domain | `auth-svc`, `inventory-svc`, `pricing-svc` |
+| 2 | api | `catalog-api`, `order-api`, `search-api` |
+| 3 | gateway | `public-gateway`, `admin-gateway` |
+
+Each virtual service gets its own Express router and `DependencyMonitor` instance. Services in higher layers depend on services in lower layers, with health checks flowing through HTTP just like real microservices.
+
+### Teams
+
+Services are grouped into **teams** to model a realistic multi-team organization. The global service tree is generated first, then services are distributed across teams using deterministic round-robin. Cross-team dependencies are naturally preserved since the tree is built before partitioning.
+
+Team names come from a fixed pool: `platform`, `commerce`, `data-eng`, `infra`, `mobile`, `partner`, `growth`, `internal`. If `TEAM_COUNT` exceeds the pool size, overflow names get numeric suffixes (e.g. `platform-2`).
+
+## Configuration
+
+| Env Var | Default | Purpose |
+|---------|---------|---------|
+| `PORT` | `5000` | Server port |
+| `SERVICE_COUNT` | `8` | Number of virtual services to generate |
+| `TEAM_COUNT` | `1` | Number of teams to distribute services across |
+| `BASE_URL` | `http://localhost:<PORT>` | Base URL used in manifests and health check URLs |
+| `CHECK_INTERVAL_MS` | `15000` | Monitor check interval |
+| `CACHE_DURATION_MS` | `60000` | Monitor cache duration |
+| `REFRESH_THRESHOLD_MS` | `5000` | Monitor refresh threshold |
+
+Example with custom config:
+
+```bash
+SERVICE_COUNT=12 TEAM_COUNT=3 PORT=3000 npm start
+```
+
+## Endpoints
+
+### Global
+
+| Route | Description |
+|-------|-------------|
+| `GET /` | Root index with all teams, services, and routes |
+
+### Per Team
+
+| Route | Description |
+|-------|-------------|
+| `GET /<team>/manifest` | Depsera-compatible manifest JSON for this team |
+
+### Per Virtual Service (`/<team>/<service-key>/`)
+
+| Route | Description |
+|-------|-------------|
+| `GET /<team>/<key>/check` | Health check — returns 200 or 500 if failure inserted |
+| `GET /<team>/<key>/health` | Dependency health statuses from this service's monitor |
+| `GET /<team>/<key>/insert-failure` | Toggle simulated failure on this service's `/check` |
+| `GET /<team>/<key>/metrics` | Prometheus-format metrics |
+
+### Simulating Failures
+
+1. `GET /platform/user-db/insert-failure` — toggles `user-db` to return 500 on `/check`
+2. `GET /platform/auth-svc/health` — shows `user-db` dependency as CRITICAL (if `auth-svc` depends on `user-db`)
+3. `GET /platform/user-db/insert-failure` — toggle back to healthy
+
+Failures propagate naturally through the dependency graph via the monitors, including across team boundaries.
+
+## Development
+
+```bash
+npm run typecheck   # TypeScript compilation check
+npm test            # Run Jest tests
+```
+
+## Project Structure
+
+```
+multi-api/
+├── src/
+│   ├── index.ts              # Express app bootstrap
+│   ├── config.ts             # Env-based configuration
+│   ├── tree-generator.ts     # Algorithmic service tree generation
+│   ├── team-assigner.ts      # Assigns services to teams via round-robin
+│   ├── virtual-service.ts    # Factory: Router + DependencyMonitor per service
+│   └── manifest.ts           # Builds per-team manifest JSON
+├── tests/
+│   ├── tree-generator.test.ts
+│   ├── team-assigner.test.ts
+│   ├── virtual-service.test.ts
+│   └── manifest.test.ts
+├── package.json
+├── tsconfig.json
+└── jest.config.ts
+```

@@ -62,7 +62,10 @@ SERVICE_COUNT=12 TEAM_COUNT=3 PORT=3000 npm start
 
 | Route | Description |
 |-------|-------------|
-| `GET /<team>/manifest` | [Depsera-compatible manifest](https://github.com/copperbox/depsera/blob/feature/team-services-manifest/docs/manifest-schema.md) JSON for this team |
+| `GET /<team>/manifest` | [Depsera-compatible manifest](https://github.com/copperbox/depsera/blob/feature/team-services-manifest/docs/manifest-schema.md) JSON for this team (reflects any active drift mutations) |
+| `GET /<team>/manifest/baseline` | Original unmodified manifest |
+| `GET /<team>/manifest/overlay` | Debug: current drift overlay state |
+| `POST /<team>/manifest/reset` | Reset manifest back to baseline |
 
 ### Per Virtual Service (`/<team>/<service-key>/`)
 
@@ -100,12 +103,65 @@ The response includes the full list of affected services:
 
 Failures also propagate naturally through the dependency graph via the health monitors, including across team boundaries.
 
+### Manifest Drift Testing
+
+Each team's manifest supports **dynamic mutation** to test Depsera's sync drift policies (`on_field_drift`, `on_removal`, `on_alias_removal`, `on_override_removal`, `on_association_removal`). Mutations only affect the manifest — the underlying virtual services keep running.
+
+#### Drift Mutation Endpoints
+
+All endpoints are relative to `/<team>/manifest`:
+
+| Method | Path | Drift Scenario |
+|--------|------|----------------|
+| `POST` | `/services/:key/override` | **Field drift** — body: `{ "field": "name", "value": "New Name" }` |
+| `DELETE` | `/services/:key` | **Service removal** |
+| `POST` | `/services` | Service addition — body: full service object |
+| `DELETE` | `/associations/:serviceKey/:linkedTeam/:linkedKey` | **Association removal** |
+| `POST` | `/associations` | Association addition — body: full association object |
+| `DELETE` | `/aliases/:alias` | **Alias removal** |
+| `POST` | `/aliases` | Alias addition — body: `{ "alias": "...", "canonical_name": "..." }` |
+| `DELETE` | `/canonical-overrides/:canonicalName` | **Override removal** |
+| `POST` | `/canonical-overrides` | Override addition — body: full override object |
+
+#### Example: Testing Field Drift
+
+```bash
+# 1. Override a service name
+curl -X POST http://localhost:5000/platform/manifest/services/auth-svc/override \
+  -H 'Content-Type: application/json' \
+  -d '{"field":"name","value":"Renamed Auth"}'
+
+# 2. Verify the manifest shows the drifted value
+curl http://localhost:5000/platform/manifest
+
+# 3. Reset back to baseline
+curl -X POST http://localhost:5000/platform/manifest/reset
+
+# 4. Verify manifest is back to original
+curl http://localhost:5000/platform/manifest
+```
+
+#### Example: Testing Service Removal
+
+```bash
+# Remove a service from the manifest (service itself keeps running)
+curl -X DELETE http://localhost:5000/platform/manifest/services/auth-svc
+
+# Verify it's gone from the manifest
+curl http://localhost:5000/platform/manifest
+
+# The service is still reachable
+curl http://localhost:5000/platform/auth-svc/check
+```
+
 ### Manifest Schema
 
 Each team's `/<team>/manifest` endpoint returns a JSON manifest conforming to the [Depsera manifest schema](https://github.com/copperbox/depsera/blob/feature/team-services-manifest/docs/manifest-schema.md). The manifest includes:
 
 - **`services`** — all virtual services belonging to this team with `key`, `name`, `health_endpoint`, `description`, `metrics_endpoint`, and `poll_interval_ms`
 - **`associations`** — dependency relationships using `linked_service_key` in namespaced `team_key/service_key` format to unambiguously reference the target service across teams
+- **`aliases`** — short names for services (e.g. `auth` → `auth-svc`), auto-generated from category suffixes (`-svc`, `-api`, `-db`, etc.)
+- **`canonical_overrides`** — contact and impact overrides for key services, auto-generated for the highest-layer service per team (and a second domain-layer service if the team has 4+ services)
 
 For example, if `auth-svc` on the `commerce` team depends on `user-db` on the `platform` team:
 
@@ -127,11 +183,53 @@ Association types are inferred from the dependency's service key:
 | `*-queue` | `message_queue` |
 | Everything else | `api_call` |
 
+## Frontend Dashboard
+
+A React dashboard lives in `web/` for visualizing the service graph, monitoring health, toggling failures, and testing manifest drift through a UI.
+
+### Running the Dashboard
+
+```bash
+# Terminal 1: start the backend
+npm start
+
+# Terminal 2: start the frontend dev server
+cd web
+npm install
+npm run dev
+```
+
+Visit `http://localhost:5173/` to see the dashboard. The Vite dev server proxies API requests to the backend on port 5000.
+
+### Dashboard Pages
+
+| Route | Page | Description |
+|-------|------|-------------|
+| `/` | Overview | Stats bar, team cards grid |
+| `/teams/:team` | Team Detail | Service table, SVG dependency graph, failure toggles |
+| `/teams/:team/services/:key` | Service Detail | Dependency health statuses (15s auto-refresh), failure simulation controls |
+| `/teams/:team/manifest` | Manifest & Drift | Tabbed manifest viewer, baseline diff, drift mutation forms, overlay inspector |
+
+### Frontend Tech Stack
+
+- Vite + React 19 + TypeScript
+- Tailwind CSS v4
+- React Router v7
+- TanStack React Query v5
+- Vitest + React Testing Library
+
 ## Development
 
 ```bash
+# Backend
 npm run typecheck   # TypeScript compilation check
 npm test            # Run Jest tests
+
+# Frontend
+cd web
+npm run build       # Production build
+npm test            # Run Vitest tests
+npm run dev         # Dev server with HMR
 ```
 
 ## Project Structure
@@ -144,12 +242,31 @@ multi-api/
 │   ├── tree-generator.ts     # Algorithmic service tree generation
 │   ├── team-assigner.ts      # Assigns services to teams via round-robin
 │   ├── virtual-service.ts    # Factory: Router + DependencyMonitor per service
-│   └── manifest.ts           # Builds per-team manifest JSON
+│   ├── manifest.ts           # Builds per-team manifest JSON (with aliases & overrides)
+│   ├── manifest-state.ts     # Mutable overlay on baseline manifest for drift testing
+│   └── manifest-router.ts    # Express router for manifest drift mutation endpoints
 ├── tests/
 │   ├── tree-generator.test.ts
 │   ├── team-assigner.test.ts
 │   ├── virtual-service.test.ts
-│   └── manifest.test.ts
+│   ├── manifest.test.ts
+│   ├── manifest-state.test.ts
+│   └── manifest-router.test.ts
+├── web/                       # Frontend dashboard
+│   ├── src/
+│   │   ├── api/client.ts     # Typed fetch wrapper for all backend endpoints
+│   │   ├── types/            # TypeScript types mirroring backend responses
+│   │   ├── hooks/            # React Query hooks (root data, health, manifest)
+│   │   ├── lib/              # Utilities (cn, manifest diff)
+│   │   ├── components/
+│   │   │   ├── layout/       # Sidebar, PageShell, StatusBadge
+│   │   │   ├── overview/     # StatsBar, TeamCard, OverviewPage
+│   │   │   ├── team/         # ServiceRow, DependencyGraph, TeamDetailPage
+│   │   │   ├── service/      # HealthStatusList, FailureControls, ServiceDetailPage
+│   │   │   └── manifest/     # ManifestViewer, ManifestDiff, DriftControls, forms
+│   │   └── tests/            # Component tests with Vitest
+│   ├── package.json
+│   └── vite.config.ts
 ├── package.json
 ├── tsconfig.json
 └── jest.config.ts

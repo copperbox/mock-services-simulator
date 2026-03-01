@@ -184,4 +184,79 @@ describe('buildManifest', () => {
       }
     }
   });
+
+  it('manifest includes aliases array', () => {
+    expect(Array.isArray(manifest.aliases)).toBe(true);
+  });
+
+  it('manifest includes canonical_overrides array', () => {
+    expect(Array.isArray(manifest.canonical_overrides)).toBe(true);
+  });
+
+  it('aliases have required fields', () => {
+    for (const alias of manifest.aliases) {
+      expect(alias).toHaveProperty('alias');
+      expect(alias).toHaveProperty('canonical_name');
+      expect(typeof alias.alias).toBe('string');
+      expect(typeof alias.canonical_name).toBe('string');
+    }
+  });
+
+  it('alias canonical_name references an existing service key', () => {
+    const serviceKeys = new Set(manifest.services.map(s => s.key));
+    for (const alias of manifest.aliases) {
+      expect(serviceKeys.has(alias.canonical_name)).toBe(true);
+    }
+  });
+
+  it('aliases are generated from services with category suffixes', () => {
+    const suffixes = ['-svc', '-api', '-db', '-cache', '-store', '-index', '-queue', '-gateway'];
+    const keysWithSuffix = manifest.services
+      .filter(s => suffixes.some(sfx => s.key.endsWith(sfx)))
+      .map(s => s.key);
+    // Every service with a suffix should have a corresponding alias
+    for (const key of keysWithSuffix) {
+      const matchedSuffix = suffixes.find(sfx => key.endsWith(sfx))!;
+      const prefix = key.slice(0, -matchedSuffix.length);
+      expect(manifest.aliases.some(a => a.alias === prefix && a.canonical_name === key)).toBe(true);
+    }
+  });
+
+  it('canonical_overrides have required fields', () => {
+    for (const override of manifest.canonical_overrides) {
+      expect(override).toHaveProperty('canonical_name');
+      expect(override).toHaveProperty('contact');
+      expect(override).toHaveProperty('impact');
+      expect(typeof override.canonical_name).toBe('string');
+      expect(typeof override.contact).toBe('object');
+      expect(typeof override.impact).toBe('string');
+    }
+  });
+
+  it('canonical_overrides include at least one entry for the highest-layer service', () => {
+    if (firstTeam.services.length === 0) return;
+    const sorted = [...firstTeam.services].sort((a, b) => b.layer - a.layer);
+    const topKey = sorted[0].key;
+    expect(manifest.canonical_overrides.some(o => o.canonical_name === topKey)).toBe(true);
+  });
+
+  it('teams with 4+ services have a second canonical override for domain-layer service', () => {
+    // Use a larger tree to guarantee 4+ services per team
+    const tree16 = generateServiceTree(16);
+    const teamTree16 = assignTeams(tree16, 2);
+    const stm16 = buildServiceTeamMap(teamTree16);
+
+    for (const team of teamTree16.teams) {
+      if (team.services.length < 4) continue;
+      const m = buildManifest(team, testConfig, stm16);
+      const domainSvc = team.services.find(s => s.layer === 1);
+      if (domainSvc) {
+        const sorted = [...team.services].sort((a, b) => b.layer - a.layer);
+        const topKey = sorted[0].key;
+        if (domainSvc.key !== topKey) {
+          expect(m.canonical_overrides.some(o => o.canonical_name === domainSvc.key)).toBe(true);
+        }
+      }
+    }
+  });
 });

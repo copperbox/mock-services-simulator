@@ -4,6 +4,8 @@ import { generateServiceTree } from './tree-generator';
 import { assignTeams, buildServiceTeamMap } from './team-assigner';
 import { createVirtualService, VirtualService } from './virtual-service';
 import { buildManifest } from './manifest';
+import { ManifestState } from './manifest-state';
+import { createManifestRouter } from './manifest-router';
 
 const config = loadConfig();
 const tree = generateServiceTree(config.serviceCount);
@@ -11,18 +13,17 @@ const teamTree = assignTeams(tree, config.teamCount);
 const serviceTeamMap = buildServiceTeamMap(teamTree);
 
 const app = express();
+app.use(express.json());
 const allVirtualServices: VirtualService[] = [];
 
 // Create and mount virtual services per team
 const serviceRegistry = new Map<string, VirtualService>();
 
 for (const assignment of teamTree.teams) {
-  const manifest = buildManifest(assignment, config, serviceTeamMap);
-
-  // GET /<team>/manifest
-  app.get(`/${assignment.team}/manifest`, (_req, res) => {
-    res.json(manifest);
-  });
+  const baseline = buildManifest(assignment, config, serviceTeamMap);
+  const manifestState = new ManifestState(baseline);
+  const manifestRouter = createManifestRouter(manifestState);
+  app.use(`/${assignment.team}/manifest`, manifestRouter);
 
   for (const node of assignment.services) {
     const vs = createVirtualService(node, config, assignment.team, serviceTeamMap);
@@ -51,6 +52,11 @@ app.get('/', (_req, res) => {
   const teams = teamTree.teams.map(assignment => ({
     team: assignment.team,
     manifest: `/${assignment.team}/manifest`,
+    manifest_drift: {
+      baseline: `/${assignment.team}/manifest/baseline`,
+      overlay: `/${assignment.team}/manifest/overlay`,
+      reset: `POST /${assignment.team}/manifest/reset`,
+    },
     services: assignment.services.map(node => ({
       key: node.key,
       name: node.name,

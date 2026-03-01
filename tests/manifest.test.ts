@@ -24,8 +24,8 @@ describe('buildManifest', () => {
     expect(manifest.version).toBe(1);
   });
 
-  it('has team field matching the team assignment', () => {
-    expect(manifest.team).toBe(firstTeam.team);
+  it('does not have a team field on the manifest root', () => {
+    expect(manifest).not.toHaveProperty('team');
   });
 
   it('only includes services belonging to this team', () => {
@@ -36,16 +36,15 @@ describe('buildManifest', () => {
     }
   });
 
-  it('each service has required fields including team', () => {
+  it('each service has schema-required fields without extra team field', () => {
     for (const svc of manifest.services) {
       expect(svc).toHaveProperty('key');
       expect(svc).toHaveProperty('name');
-      expect(svc).toHaveProperty('team');
       expect(svc).toHaveProperty('health_endpoint');
       expect(svc).toHaveProperty('description');
       expect(svc).toHaveProperty('metrics_endpoint');
       expect(svc).toHaveProperty('poll_interval_ms');
-      expect(svc.team).toBe(firstTeam.team);
+      expect(svc).not.toHaveProperty('team');
     }
   });
 
@@ -78,30 +77,57 @@ describe('buildManifest', () => {
     }
   });
 
-  it('each association has required fields', () => {
+  it('each association has schema-required fields', () => {
     for (const assoc of manifest.associations) {
       expect(assoc).toHaveProperty('service_key');
       expect(assoc).toHaveProperty('dependency_name');
+      expect(assoc).toHaveProperty('linked_service_key');
       expect(assoc).toHaveProperty('association_type');
-      expect(assoc.association_type).toBe('api_call');
     }
   });
 
-  it('cross-team associations have dependency_team', () => {
+  it('association_type is a valid enum value', () => {
+    const validTypes = ['api_call', 'database', 'message_queue', 'cache', 'other'];
     for (const assoc of manifest.associations) {
-      const depTeam = serviceTeamMap.get(assoc.dependency_name)!;
-      if (depTeam !== firstTeam.team) {
-        expect(assoc.dependency_team).toBe(depTeam);
-      }
+      expect(validTypes).toContain(assoc.association_type);
     }
   });
 
-  it('same-team associations omit dependency_team', () => {
+  it('linked_service_key uses team_key/service_key format', () => {
     for (const assoc of manifest.associations) {
+      expect(assoc.linked_service_key).toMatch(/^[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_-]*$/);
+    }
+  });
+
+  it('linked_service_key contains correct team and service key', () => {
+    for (const assoc of manifest.associations) {
+      const depKey = assoc.dependency_name;
+      const expectedTeam = serviceTeamMap.get(depKey)!;
+      expect(assoc.linked_service_key).toBe(`${expectedTeam}/${depKey}`);
+    }
+  });
+
+  it('intra-team linked_service_key uses own team name', () => {
+    const teamServiceKeys = new Set(firstTeam.services.map(s => s.key));
+    const intraTeamAssocs = manifest.associations.filter(a => teamServiceKeys.has(a.dependency_name));
+    for (const assoc of intraTeamAssocs) {
+      expect(assoc.linked_service_key).toMatch(new RegExp(`^${firstTeam.team}/`));
+    }
+  });
+
+  it('cross-team linked_service_key uses the dependency owning teams name', () => {
+    const teamServiceKeys = new Set(firstTeam.services.map(s => s.key));
+    const crossTeamAssocs = manifest.associations.filter(a => !teamServiceKeys.has(a.dependency_name));
+    for (const assoc of crossTeamAssocs) {
       const depTeam = serviceTeamMap.get(assoc.dependency_name)!;
-      if (depTeam === firstTeam.team) {
-        expect(assoc.dependency_team).toBeUndefined();
-      }
+      expect(depTeam).not.toBe(firstTeam.team);
+      expect(assoc.linked_service_key).toBe(`${depTeam}/${assoc.dependency_name}`);
+    }
+  });
+
+  it('associations do not have deprecated dependency_team field', () => {
+    for (const assoc of manifest.associations) {
+      expect(assoc).not.toHaveProperty('dependency_team');
     }
   });
 
@@ -110,6 +136,52 @@ describe('buildManifest', () => {
       const nodeAssocs = manifest.associations.filter(a => a.service_key === node.key);
       const assocDeps = nodeAssocs.map(a => a.dependency_name).sort();
       expect(assocDeps).toEqual([...node.dependencies].sort());
+    }
+  });
+
+  it('infers database association_type for db/store/index deps', () => {
+    const tree12 = generateServiceTree(12);
+    const teamTree12 = assignTeams(tree12, 2);
+    const stm12 = buildServiceTeamMap(teamTree12);
+
+    for (const team of teamTree12.teams) {
+      const m = buildManifest(team, testConfig, stm12);
+      for (const assoc of m.associations) {
+        const depKey = assoc.dependency_name;
+        if (depKey.includes('-db') || depKey.includes('-store') || depKey.includes('-index')) {
+          expect(assoc.association_type).toBe('database');
+        }
+      }
+    }
+  });
+
+  it('infers cache association_type for cache deps', () => {
+    const tree12 = generateServiceTree(12);
+    const teamTree12 = assignTeams(tree12, 2);
+    const stm12 = buildServiceTeamMap(teamTree12);
+
+    for (const team of teamTree12.teams) {
+      const m = buildManifest(team, testConfig, stm12);
+      for (const assoc of m.associations) {
+        if (assoc.dependency_name.includes('-cache')) {
+          expect(assoc.association_type).toBe('cache');
+        }
+      }
+    }
+  });
+
+  it('infers message_queue association_type for queue deps', () => {
+    const tree12 = generateServiceTree(12);
+    const teamTree12 = assignTeams(tree12, 2);
+    const stm12 = buildServiceTeamMap(teamTree12);
+
+    for (const team of teamTree12.teams) {
+      const m = buildManifest(team, testConfig, stm12);
+      for (const assoc of m.associations) {
+        if (assoc.dependency_name.includes('-queue')) {
+          expect(assoc.association_type).toBe('message_queue');
+        }
+      }
     }
   });
 });

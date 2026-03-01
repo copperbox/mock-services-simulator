@@ -174,12 +174,21 @@ describe('generateServiceTree', () => {
   });
 
   it('handles count needing numeric suffixes', () => {
-    const tree = generateServiceTree(20);
-    // With 20 services across 4 layers, some layers need >5 services
-    // which exceeds name pool size, requiring suffixes
+    const tree = generateServiceTree(80);
+    // With 80 services across 4 layers, some layers exceed the name pool (12-18) and need suffixes
     const keys = tree.services.map(s => s.key);
     const hasSuffix = keys.some(k => /-\d+$/.test(k));
-    // Whether suffixes are needed depends on distribution, but all keys should be unique
+    expect(hasSuffix).toBe(true);
+    // All keys should still be unique
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('all services have unique names and descriptions up to pool size', () => {
+    // With expanded pools (12-18 per layer), 40 services should have no duplicates
+    const tree = generateServiceTree(40);
+    const names = tree.services.map(s => s.name);
+    const descriptions = tree.services.map(s => s.description);
+    expect(new Set(names).size).toBe(names.length);
+    expect(new Set(descriptions).size).toBe(descriptions.length);
   });
 });

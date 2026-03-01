@@ -9,6 +9,11 @@ export interface VirtualService {
   router: Router;
   monitor: DependencyMonitor;
   startMonitor: () => void;
+  setFailure: (failed: boolean) => void;
+  getFailure: () => boolean;
+  addDependant: (service: VirtualService) => void;
+  /** Recursively set failure on all downstream dependants. Returns affected keys. */
+  cascadeSetFailure: (failed: boolean, visited: Set<string>) => string[];
 }
 
 function mkRestCheck(name: string, url: string) {
@@ -37,6 +42,7 @@ export function createVirtualService(
   });
 
   let failureInserted = false;
+  const dependants: VirtualService[] = [];
 
   // Register dependencies
   for (const depKey of node.dependencies) {
@@ -66,10 +72,16 @@ export function createVirtualService(
     res.json(statuses);
   });
 
-  // GET /<key>/insert-failure
-  router.get('/insert-failure', (_req, res) => {
+  // GET /<key>/insert-failure?cascade=true
+  router.get('/insert-failure', (req, res) => {
     failureInserted = !failureInserted;
-    res.json({ service: node.key, failureInserted });
+    const cascade = req.query.cascade === 'true';
+    const affected = [node.key];
+    if (cascade) {
+      const visited = new Set<string>([node.key]);
+      affected.push(...vs.cascadeSetFailure(failureInserted, visited));
+    }
+    res.json({ service: node.key, failureInserted, cascade, affected });
   });
 
   // GET /<key>/metrics
@@ -78,7 +90,7 @@ export function createVirtualService(
     res.type('text/plain').send(metrics);
   });
 
-  return {
+  const vs: VirtualService = {
     key: node.key,
     team,
     router,
@@ -88,5 +100,21 @@ export function createVirtualService(
         monitor.startDependencyCheckInterval();
       }
     },
+    setFailure: (failed: boolean) => { failureInserted = failed; },
+    getFailure: () => failureInserted,
+    addDependant: (service: VirtualService) => { dependants.push(service); },
+    cascadeSetFailure: (failed: boolean, visited: Set<string>) => {
+      const affected: string[] = [];
+      for (const dep of dependants) {
+        if (visited.has(dep.key)) continue;
+        visited.add(dep.key);
+        dep.setFailure(failed);
+        affected.push(dep.key);
+        affected.push(...dep.cascadeSetFailure(failed, visited));
+      }
+      return affected;
+    },
   };
+
+  return vs;
 }

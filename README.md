@@ -17,14 +17,14 @@ The server starts on port 5000 (default). Visit `http://localhost:5000/` for a f
 
 Instead of running separate processes, the server generates a **dependency tree** of virtual services organized into 4 architectural layers:
 
-| Layer | Category | Examples |
-|-------|----------|----------|
-| 0 | data | `user-db`, `product-db`, `session-cache` |
-| 1 | domain | `auth-svc`, `inventory-svc`, `pricing-svc` |
-| 2 | api | `catalog-api`, `order-api`, `search-api` |
-| 3 | gateway | `public-gateway`, `admin-gateway` |
+| Layer | Category | Pool Size | Examples |
+|-------|----------|-----------|----------|
+| 0 | data | 18 | `user-db`, `order-db`, `session-cache`, `event-store`, `search-index`, `message-queue` |
+| 1 | domain | 18 | `auth-svc`, `payment-svc`, `shipping-svc`, `fraud-detection-svc`, `loyalty-svc` |
+| 2 | api | 18 | `catalog-api`, `checkout-api`, `analytics-api`, `webhook-api`, `marketplace-api` |
+| 3 | gateway | 12 | `public-gateway`, `mobile-gateway`, `graphql-gateway`, `streaming-gateway` |
 
-Each virtual service gets its own Express router and `DependencyMonitor` instance. Services in higher layers depend on services in lower layers, with health checks flowing through HTTP just like real microservices.
+Each layer has a pool of distinct, realistic service names with unique descriptions. Services are drawn from the pool in order; numeric suffixes are only appended if `SERVICE_COUNT` exceeds the total pool capacity (~66 services). Each virtual service gets its own Express router and `DependencyMonitor` instance. Services in higher layers depend on services in lower layers, with health checks flowing through HTTP just like real microservices.
 
 ### Teams
 
@@ -62,7 +62,7 @@ SERVICE_COUNT=12 TEAM_COUNT=3 PORT=3000 npm start
 
 | Route | Description |
 |-------|-------------|
-| `GET /<team>/manifest` | Depsera-compatible manifest JSON for this team |
+| `GET /<team>/manifest` | [Depsera-compatible manifest](https://github.com/copperbox/depsera/blob/feature/team-services-manifest/docs/manifest-schema.md) JSON for this team |
 
 ### Per Virtual Service (`/<team>/<service-key>/`)
 
@@ -70,16 +70,62 @@ SERVICE_COUNT=12 TEAM_COUNT=3 PORT=3000 npm start
 |-------|-------------|
 | `GET /<team>/<key>/check` | Health check — returns 200 or 500 if failure inserted |
 | `GET /<team>/<key>/health` | Dependency health statuses from this service's monitor |
-| `GET /<team>/<key>/insert-failure` | Toggle simulated failure on this service's `/check` |
+| `GET /<team>/<key>/insert-failure` | Toggle simulated failure on this service's `/check`. Add `?cascade=true` to propagate to all downstream dependants. |
 | `GET /<team>/<key>/metrics` | Prometheus-format metrics |
 
 ### Simulating Failures
+
+**Single service:**
 
 1. `GET /platform/user-db/insert-failure` — toggles `user-db` to return 500 on `/check`
 2. `GET /platform/auth-svc/health` — shows `user-db` dependency as CRITICAL (if `auth-svc` depends on `user-db`)
 3. `GET /platform/user-db/insert-failure` — toggle back to healthy
 
-Failures propagate naturally through the dependency graph via the monitors, including across team boundaries.
+**Cascade failure (`?cascade=true`):**
+
+1. `GET /platform/user-db/insert-failure?cascade=true` — fails `user-db` AND all services that depend on it (directly or transitively)
+2. Every downstream dependant's `/check` now returns 500
+3. `GET /platform/user-db/insert-failure?cascade=true` — toggle back, clearing failure on all affected services
+
+The response includes the full list of affected services:
+
+```json
+{
+  "service": "user-db",
+  "failureInserted": true,
+  "cascade": true,
+  "affected": ["user-db", "auth-svc", "user-api"]
+}
+```
+
+Failures also propagate naturally through the dependency graph via the health monitors, including across team boundaries.
+
+### Manifest Schema
+
+Each team's `/<team>/manifest` endpoint returns a JSON manifest conforming to the [Depsera manifest schema](https://github.com/copperbox/depsera/blob/feature/team-services-manifest/docs/manifest-schema.md). The manifest includes:
+
+- **`services`** — all virtual services belonging to this team with `key`, `name`, `health_endpoint`, `description`, `metrics_endpoint`, and `poll_interval_ms`
+- **`associations`** — dependency relationships using `linked_service_key` in namespaced `team_key/service_key` format to unambiguously reference the target service across teams
+
+For example, if `auth-svc` on the `commerce` team depends on `user-db` on the `platform` team:
+
+```json
+{
+  "service_key": "auth-svc",
+  "dependency_name": "user-db",
+  "linked_service_key": "platform/user-db",
+  "association_type": "database"
+}
+```
+
+Association types are inferred from the dependency's service key:
+
+| Dependency pattern | `association_type` |
+|--------------------|--------------------|
+| `*-db`, `*-store`, `*-index` | `database` |
+| `*-cache` | `cache` |
+| `*-queue` | `message_queue` |
+| Everything else | `api_call` |
 
 ## Development
 

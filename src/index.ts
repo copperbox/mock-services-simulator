@@ -14,6 +14,8 @@ const app = express();
 const allVirtualServices: VirtualService[] = [];
 
 // Create and mount virtual services per team
+const serviceRegistry = new Map<string, VirtualService>();
+
 for (const assignment of teamTree.teams) {
   const manifest = buildManifest(assignment, config, serviceTeamMap);
 
@@ -25,7 +27,22 @@ for (const assignment of teamTree.teams) {
   for (const node of assignment.services) {
     const vs = createVirtualService(node, config, assignment.team, serviceTeamMap);
     allVirtualServices.push(vs);
+    serviceRegistry.set(node.key, vs);
     app.use(`/${assignment.team}/${node.key}`, vs.router);
+  }
+}
+
+// Wire up dependants for cascade failure support.
+// For each service, register it as a dependant of each of its upstream dependencies.
+for (const assignment of teamTree.teams) {
+  for (const node of assignment.services) {
+    const vs = serviceRegistry.get(node.key)!;
+    for (const depKey of node.dependencies) {
+      const upstream = serviceRegistry.get(depKey);
+      if (upstream) {
+        upstream.addDependant(vs);
+      }
+    }
   }
 }
 

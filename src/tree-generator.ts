@@ -12,55 +12,102 @@ export interface ServiceTree {
   layers: number;
 }
 
+interface ServiceDef {
+  key: string;
+  description: string;
+}
+
 interface LayerDef {
   category: string;
-  names: string[];
-  descriptions: Map<string, string>;
+  services: ServiceDef[];
 }
 
 const LAYER_DEFS: LayerDef[] = [
   {
     category: 'data',
-    names: ['user-db', 'product-db', 'session-cache', 'event-store', 'config-store'],
-    descriptions: new Map([
-      ['user-db', 'Stores user account data'],
-      ['product-db', 'Stores product catalog data'],
-      ['session-cache', 'Caches active user sessions'],
-      ['event-store', 'Persists domain events'],
-      ['config-store', 'Stores service configuration'],
-    ]),
+    services: [
+      { key: 'user-db', description: 'Stores user accounts and profile data' },
+      { key: 'product-db', description: 'Stores product catalog and metadata' },
+      { key: 'session-cache', description: 'Caches active user sessions and auth tokens' },
+      { key: 'event-store', description: 'Persists domain events for event sourcing' },
+      { key: 'config-store', description: 'Stores service configuration and feature flags' },
+      { key: 'order-db', description: 'Stores order history and transaction records' },
+      { key: 'analytics-db', description: 'Stores analytics events and aggregated metrics' },
+      { key: 'media-store', description: 'Stores uploaded files and media asset references' },
+      { key: 'search-index', description: 'Full-text search index for catalog and content' },
+      { key: 'message-queue', description: 'Async message broker for inter-service communication' },
+      { key: 'audit-log-db', description: 'Stores audit trail entries for compliance' },
+      { key: 'geo-db', description: 'Stores geolocation and regional mapping data' },
+      { key: 'recommendation-db', description: 'Stores recommendation models and user affinities' },
+      { key: 'rate-limit-cache', description: 'Tracks request rates for throttling enforcement' },
+      { key: 'tenant-db', description: 'Stores multi-tenant configuration and isolation rules' },
+      { key: 'notification-db', description: 'Stores notification preferences and delivery history' },
+      { key: 'permission-db', description: 'Stores roles, permissions, and access control policies' },
+      { key: 'inventory-db', description: 'Stores warehouse stock levels and bin locations' },
+    ],
   },
   {
     category: 'domain',
-    names: ['auth-svc', 'inventory-svc', 'pricing-svc', 'notification-svc', 'payment-svc'],
-    descriptions: new Map([
-      ['auth-svc', 'Handles authentication and authorization'],
-      ['inventory-svc', 'Manages product inventory levels'],
-      ['pricing-svc', 'Calculates product pricing'],
-      ['notification-svc', 'Sends user notifications'],
-      ['payment-svc', 'Processes payment transactions'],
-    ]),
+    services: [
+      { key: 'auth-svc', description: 'Handles authentication and token lifecycle management' },
+      { key: 'inventory-svc', description: 'Manages product inventory and stock reservations' },
+      { key: 'pricing-svc', description: 'Calculates pricing, discounts, and promotions' },
+      { key: 'notification-svc', description: 'Dispatches notifications across email, SMS, and push' },
+      { key: 'payment-svc', description: 'Processes payments and manages billing cycles' },
+      { key: 'shipping-svc', description: 'Calculates shipping rates and tracks fulfillment' },
+      { key: 'email-svc', description: 'Renders and delivers transactional email templates' },
+      { key: 'recommendation-svc', description: 'Generates personalized product recommendations' },
+      { key: 'fraud-detection-svc', description: 'Scores transactions for fraud risk in real-time' },
+      { key: 'tax-svc', description: 'Calculates tax obligations per jurisdiction' },
+      { key: 'loyalty-svc', description: 'Manages loyalty points and reward tier programs' },
+      { key: 'review-svc', description: 'Handles product reviews, ratings, and moderation' },
+      { key: 'subscription-svc', description: 'Manages recurring subscriptions and renewal cycles' },
+      { key: 'identity-svc', description: 'Verifies user identity and handles KYC workflows' },
+      { key: 'workflow-svc', description: 'Orchestrates multi-step business process workflows' },
+      { key: 'discount-svc', description: 'Evaluates and applies coupon and promotional rules' },
+      { key: 'scheduling-svc', description: 'Manages appointment booking and time-slot reservations' },
+      { key: 'content-svc', description: 'Manages CMS content and editorial publishing workflows' },
+    ],
   },
   {
     category: 'api',
-    names: ['user-api', 'catalog-api', 'order-api', 'search-api', 'admin-api'],
-    descriptions: new Map([
-      ['user-api', 'User management API'],
-      ['catalog-api', 'Product catalog API'],
-      ['order-api', 'Order processing API'],
-      ['search-api', 'Search and discovery API'],
-      ['admin-api', 'Administration API'],
-    ]),
+    services: [
+      { key: 'user-api', description: 'User account management and profile endpoints' },
+      { key: 'catalog-api', description: 'Product catalog browsing and filtering endpoints' },
+      { key: 'order-api', description: 'Order placement and lifecycle management endpoints' },
+      { key: 'search-api', description: 'Full-text search and faceted discovery endpoints' },
+      { key: 'admin-api', description: 'Internal administration and operations endpoints' },
+      { key: 'checkout-api', description: 'Shopping cart and checkout flow endpoints' },
+      { key: 'analytics-api', description: 'Analytics dashboards and reporting endpoints' },
+      { key: 'media-api', description: 'Media upload and asset management endpoints' },
+      { key: 'review-api', description: 'Product reviews and ratings submission endpoints' },
+      { key: 'subscription-api', description: 'Subscription management and plan billing endpoints' },
+      { key: 'shipping-api', description: 'Shipping estimates and package tracking endpoints' },
+      { key: 'billing-api', description: 'Invoice generation and payment history endpoints' },
+      { key: 'webhook-api', description: 'Webhook registration and delivery management endpoints' },
+      { key: 'content-api', description: 'CMS content delivery and authoring endpoints' },
+      { key: 'loyalty-api', description: 'Loyalty program and rewards redemption endpoints' },
+      { key: 'reporting-api', description: 'Business intelligence and data export endpoints' },
+      { key: 'marketplace-api', description: 'Third-party seller and listing management endpoints' },
+      { key: 'support-api', description: 'Customer support ticket and live chat endpoints' },
+    ],
   },
   {
     category: 'gateway',
-    names: ['public-gateway', 'admin-gateway', 'partner-gateway', 'mobile-gateway'],
-    descriptions: new Map([
-      ['public-gateway', 'Public-facing API gateway'],
-      ['admin-gateway', 'Internal admin gateway'],
-      ['partner-gateway', 'Third-party partner gateway'],
-      ['mobile-gateway', 'Mobile client gateway'],
-    ]),
+    services: [
+      { key: 'public-gateway', description: 'Public-facing API gateway for web clients' },
+      { key: 'admin-gateway', description: 'Internal admin and back-office gateway' },
+      { key: 'partner-gateway', description: 'Third-party partner integration gateway' },
+      { key: 'mobile-gateway', description: 'Mobile app optimized BFF gateway' },
+      { key: 'webhook-gateway', description: 'Inbound webhook receiver and event dispatcher' },
+      { key: 'graphql-gateway', description: 'Unified GraphQL federation gateway' },
+      { key: 'streaming-gateway', description: 'Real-time event streaming and SSE gateway' },
+      { key: 'internal-gateway', description: 'Service-to-service internal routing gateway' },
+      { key: 'iot-gateway', description: 'IoT device communication and telemetry gateway' },
+      { key: 'batch-gateway', description: 'Batch processing and bulk operation gateway' },
+      { key: 'edge-gateway', description: 'CDN edge compute and request routing gateway' },
+      { key: 'sdk-gateway', description: 'Developer SDK and platform API gateway' },
+    ],
   },
 ];
 
@@ -121,12 +168,12 @@ function distributeAcrossLayers(serviceCount: number, layerCount: number): numbe
 function pickNames(layerDef: LayerDef, count: number): string[] {
   const result: string[] = [];
   for (let i = 0; i < count; i++) {
-    if (i < layerDef.names.length) {
-      result.push(layerDef.names[i]);
+    if (i < layerDef.services.length) {
+      result.push(layerDef.services[i].key);
     } else {
-      const baseIdx = i % layerDef.names.length;
-      const suffix = Math.floor(i / layerDef.names.length) + 1;
-      result.push(`${layerDef.names[baseIdx]}-${suffix}`);
+      const baseIdx = i % layerDef.services.length;
+      const suffix = Math.floor(i / layerDef.services.length) + 1;
+      result.push(`${layerDef.services[baseIdx].key}-${suffix}`);
     }
   }
   return result;
@@ -140,6 +187,13 @@ function keyToDisplayName(key: string): string {
     db: 'Database',
     svc: 'Service',
     api: 'API',
+    iot: 'IoT',
+    graphql: 'GraphQL',
+    sdk: 'SDK',
+    sse: 'SSE',
+    cdn: 'CDN',
+    bff: 'BFF',
+    cms: 'CMS',
   };
   return key
     .split('-')
@@ -159,7 +213,8 @@ function keyToDisplayName(key: string): string {
 function getDescription(key: string, layerDef: LayerDef): string {
   // Strip numeric suffix for lookup
   const baseKey = key.replace(/-\d+$/, '');
-  return layerDef.descriptions.get(baseKey) || `${keyToDisplayName(key)} service`;
+  const serviceDef = layerDef.services.find(s => s.key === baseKey);
+  return serviceDef?.description || `${keyToDisplayName(key)} service`;
 }
 
 /**

@@ -78,10 +78,21 @@ describe('virtual-service', () => {
       const { app } = mountService(makeNode());
 
       const res1 = await request(app).get('/platform/test-svc/insert-failure');
-      expect(res1.body).toEqual({ service: 'test-svc', failureInserted: true });
+      expect(res1.body).toEqual({
+        service: 'test-svc', failureInserted: true, cascade: false, affected: ['test-svc'],
+      });
 
       const res2 = await request(app).get('/platform/test-svc/insert-failure');
-      expect(res2.body).toEqual({ service: 'test-svc', failureInserted: false });
+      expect(res2.body).toEqual({
+        service: 'test-svc', failureInserted: false, cascade: false, affected: ['test-svc'],
+      });
+    });
+
+    it('does not cascade without query param', async () => {
+      const { app } = mountService(makeNode());
+      const res = await request(app).get('/platform/test-svc/insert-failure');
+      expect(res.body.cascade).toBe(false);
+      expect(res.body.affected).toEqual(['test-svc']);
     });
   });
 
@@ -143,6 +154,121 @@ describe('virtual-service', () => {
     it('virtual service uses correct team from parameter', () => {
       const { vs } = mountService(makeNode(), 'commerce', defaultServiceTeamMap);
       expect(vs.team).toBe('commerce');
+    });
+  });
+
+  describe('setFailure / getFailure', () => {
+    it('setFailure sets failure state directly', async () => {
+      const { app, vs } = mountService(makeNode());
+      expect(vs.getFailure()).toBe(false);
+
+      vs.setFailure(true);
+      expect(vs.getFailure()).toBe(true);
+
+      const res = await request(app).get('/platform/test-svc/check');
+      expect(res.status).toBe(500);
+    });
+
+    it('setFailure can clear failure', async () => {
+      const { app, vs } = mountService(makeNode());
+      vs.setFailure(true);
+      vs.setFailure(false);
+      expect(vs.getFailure()).toBe(false);
+
+      const res = await request(app).get('/platform/test-svc/check');
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('cascade failure', () => {
+    function buildCascadeGraph() {
+      // Build: db -> svc -> api (svc depends on db, api depends on svc)
+      const dbNode = makeNode({ key: 'user-db', layer: 0, category: 'data', dependencies: [] });
+      const svcNode = makeNode({ key: 'auth-svc', layer: 1, category: 'domain', dependencies: ['user-db'] });
+      const apiNode = makeNode({ key: 'user-api', layer: 2, category: 'api', dependencies: ['auth-svc'] });
+
+      const stm = new Map([['user-db', 'platform'], ['auth-svc', 'platform'], ['user-api', 'platform']]);
+
+      const dbVs = createVirtualService(dbNode, testConfig, 'platform', stm);
+      const svcVs = createVirtualService(svcNode, testConfig, 'platform', stm);
+      const apiVs = createVirtualService(apiNode, testConfig, 'platform', stm);
+
+      // Wire dependants: db's dependant is svc, svc's dependant is api
+      dbVs.addDependant(svcVs);
+      svcVs.addDependant(apiVs);
+
+      const app = express();
+      app.use('/platform/user-db', dbVs.router);
+      app.use('/platform/auth-svc', svcVs.router);
+      app.use('/platform/user-api', apiVs.router);
+
+      return { app, dbVs, svcVs, apiVs };
+    }
+
+    it('cascade=true propagates failure to direct dependants', async () => {
+      const { app, svcVs } = buildCascadeGraph();
+
+      const res = await request(app).get('/platform/user-db/insert-failure?cascade=true');
+      expect(res.body.cascade).toBe(true);
+      expect(res.body.failureInserted).toBe(true);
+      expect(res.body.affected).toContain('user-db');
+      expect(res.body.affected).toContain('auth-svc');
+      expect(svcVs.getFailure()).toBe(true);
+    });
+
+    it('cascade=true propagates failure transitively', async () => {
+      const { app, apiVs } = buildCascadeGraph();
+
+      await request(app).get('/platform/user-db/insert-failure?cascade=true');
+      expect(apiVs.getFailure()).toBe(true);
+
+      // Check the API endpoint too
+      const res = await request(app).get('/platform/user-api/check');
+      expect(res.status).toBe(500);
+    });
+
+    it('cascade=true returns all affected services', async () => {
+      const { app } = buildCascadeGraph();
+
+      const res = await request(app).get('/platform/user-db/insert-failure?cascade=true');
+      expect(res.body.affected).toEqual(['user-db', 'auth-svc', 'user-api']);
+    });
+
+    it('cascade toggle off clears failure on all downstream', async () => {
+      const { app, svcVs, apiVs } = buildCascadeGraph();
+
+      // Cascade on
+      await request(app).get('/platform/user-db/insert-failure?cascade=true');
+      expect(svcVs.getFailure()).toBe(true);
+      expect(apiVs.getFailure()).toBe(true);
+
+      // Cascade off
+      await request(app).get('/platform/user-db/insert-failure?cascade=true');
+      expect(svcVs.getFailure()).toBe(false);
+      expect(apiVs.getFailure()).toBe(false);
+
+      const checkDb = await request(app).get('/platform/user-db/check');
+      const checkSvc = await request(app).get('/platform/auth-svc/check');
+      const checkApi = await request(app).get('/platform/user-api/check');
+      expect(checkDb.status).toBe(200);
+      expect(checkSvc.status).toBe(200);
+      expect(checkApi.status).toBe(200);
+    });
+
+    it('without cascade=true only affects the target service', async () => {
+      const { app, svcVs, apiVs } = buildCascadeGraph();
+
+      await request(app).get('/platform/user-db/insert-failure');
+      expect(svcVs.getFailure()).toBe(false);
+      expect(apiVs.getFailure()).toBe(false);
+    });
+
+    it('cascade does not affect services with no dependants', async () => {
+      const { app } = buildCascadeGraph();
+
+      // api is a leaf — cascade from api should only affect itself
+      const res = await request(app).get('/platform/user-api/insert-failure?cascade=true');
+      expect(res.body.affected).toEqual(['user-api']);
     });
   });
 });

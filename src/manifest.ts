@@ -4,7 +4,6 @@ import { Config } from './config';
 export interface ManifestService {
   key: string;
   name: string;
-  team: string;
   health_endpoint: string;
   description: string;
   metrics_endpoint: string;
@@ -14,15 +13,26 @@ export interface ManifestService {
 export interface ManifestAssociation {
   service_key: string;
   dependency_name: string;
-  dependency_team?: string;
-  association_type: string;
+  linked_service_key: string;
+  association_type: 'api_call' | 'database' | 'message_queue' | 'cache' | 'other';
 }
 
 export interface Manifest {
   version: number;
-  team: string;
   services: ManifestService[];
   associations: ManifestAssociation[];
+}
+
+type AssociationType = ManifestAssociation['association_type'];
+
+/**
+ * Infer association type from the dependency service key.
+ */
+function inferAssociationType(depKey: string): AssociationType {
+  if (depKey.includes('-db') || depKey.includes('-store') || depKey.includes('-index')) return 'database';
+  if (depKey.includes('-cache')) return 'cache';
+  if (depKey.includes('-queue')) return 'message_queue';
+  return 'api_call';
 }
 
 export function buildManifest(
@@ -35,7 +45,6 @@ export function buildManifest(
   const services: ManifestService[] = teamServices.map(node => ({
     key: node.key,
     name: node.name,
-    team,
     health_endpoint: `${config.baseUrl}/${team}/${node.key}/health`,
     description: node.description,
     metrics_endpoint: `${config.baseUrl}/${team}/${node.key}/metrics`,
@@ -46,21 +55,17 @@ export function buildManifest(
   for (const node of teamServices) {
     for (const dep of node.dependencies) {
       const depTeam = serviceTeamMap.get(dep)!;
-      const assoc: ManifestAssociation = {
+      associations.push({
         service_key: node.key,
         dependency_name: dep,
-        association_type: 'api_call',
-      };
-      if (depTeam !== team) {
-        assoc.dependency_team = depTeam;
-      }
-      associations.push(assoc);
+        linked_service_key: `${depTeam}/${dep}`,
+        association_type: inferAssociationType(dep),
+      });
     }
   }
 
   return {
     version: 1,
-    team,
     services,
     associations,
   };

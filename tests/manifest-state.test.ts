@@ -180,8 +180,27 @@ describe('ManifestState', () => {
 
   describe('addAlias', () => {
     it('adds an alias to the effective manifest', () => {
-      state.addAlias({ alias: 'users', canonical_name: 'user-db' });
+      expect(state.addAlias({ alias: 'users', canonical_name: 'user-db' })).toBe(true);
       expect(state.getManifest().aliases).toHaveLength(3);
+    });
+
+    it('rejects duplicate of baseline alias', () => {
+      expect(state.addAlias({ alias: 'auth', canonical_name: 'some-other' })).toBe(false);
+      expect(state.getManifest().aliases).toHaveLength(2);
+    });
+
+    it('rejects duplicate of previously added alias', () => {
+      expect(state.addAlias({ alias: 'new-alias', canonical_name: 'auth-svc' })).toBe(true);
+      expect(state.addAlias({ alias: 'new-alias', canonical_name: 'user-db' })).toBe(false);
+      expect(state.getManifest().aliases).toHaveLength(3);
+    });
+
+    it('allows alias that was removed from baseline', () => {
+      state.removeAlias('auth');
+      expect(state.addAlias({ alias: 'auth', canonical_name: 'user-db' })).toBe(true);
+      const aliases = state.getManifest().aliases;
+      const authAlias = aliases.find(a => a.alias === 'auth')!;
+      expect(authAlias.canonical_name).toBe('user-db');
     });
   });
 

@@ -50,7 +50,11 @@ function createApp() {
   const state = new ManifestState(makeBaseline());
   const app = express();
   app.use(express.json());
-  app.use('/manifest', createManifestRouter(state));
+  app.use('/manifest', createManifestRouter(state, {
+    team: 'platform',
+    baseUrl: 'http://localhost:5000',
+    pollIntervalMs: 15000,
+  }));
   return { app, state };
 }
 
@@ -162,7 +166,7 @@ describe('manifest-router', () => {
   });
 
   describe('POST /manifest/services', () => {
-    it('adds a new service', async () => {
+    it('adds a new service with explicit endpoints', async () => {
       const { app } = createApp();
       const res = await request(app)
         .post('/manifest/services')
@@ -181,12 +185,40 @@ describe('manifest-router', () => {
       expect(manifest.body.services).toHaveLength(3);
     });
 
+    it('auto-generates endpoints from context when not provided', async () => {
+      const { app } = createApp();
+      const res = await request(app)
+        .post('/manifest/services')
+        .send({ key: 'auto-svc', name: 'Auto Service' });
+      expect(res.status).toBe(201);
+
+      const manifest = await request(app).get('/manifest');
+      const svc = manifest.body.services.find((s: any) => s.key === 'auto-svc');
+      expect(svc.health_endpoint).toBe('http://localhost:5000/platform/auto-svc/health');
+      expect(svc.metrics_endpoint).toBe('http://localhost:5000/platform/auto-svc/metrics');
+      expect(svc.poll_interval_ms).toBe(15000);
+      expect(svc.description).toBe('Auto Service service');
+    });
+
     it('returns 400 for missing key', async () => {
       const { app } = createApp();
       const res = await request(app)
         .post('/manifest/services')
         .send({ name: 'No Key' });
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 for empty endpoints without context', async () => {
+      const state = new ManifestState(makeBaseline());
+      const app = express();
+      app.use(express.json());
+      app.use('/manifest', createManifestRouter(state));
+
+      const res = await request(app)
+        .post('/manifest/services')
+        .send({ key: 'no-ctx', name: 'No Context' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('non-empty');
     });
   });
 
@@ -280,6 +312,15 @@ describe('manifest-router', () => {
         .post('/manifest/aliases')
         .send({ alias: 'x' });
       expect(res.status).toBe(400);
+    });
+
+    it('returns 409 for duplicate alias', async () => {
+      const { app } = createApp();
+      const res = await request(app)
+        .post('/manifest/aliases')
+        .send({ alias: 'auth', canonical_name: 'something-else' });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toContain('already exists');
     });
   });
 

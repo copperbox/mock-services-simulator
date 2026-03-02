@@ -57,11 +57,13 @@ function inferAssociationType(depKey: string): AssociationType {
  */
 function generateAliases(services: ManifestService[]): ManifestAlias[] {
   const aliases: ManifestAlias[] = [];
+  const seen = new Set<string>();
   for (const svc of services) {
     for (const suffix of CATEGORY_SUFFIXES) {
       if (svc.key.endsWith(suffix)) {
         const prefix = svc.key.slice(0, -suffix.length);
-        if (prefix.length > 0) {
+        if (prefix.length > 0 && !seen.has(prefix)) {
+          seen.add(prefix);
           aliases.push({ alias: prefix, canonical_name: svc.key });
         }
         break; // only match the first suffix

@@ -158,8 +158,20 @@ export class ManifestState {
     return true;
   }
 
-  addAlias(alias: ManifestAlias): void {
+  addAlias(alias: ManifestAlias): boolean {
+    // Check for duplicate against effective aliases (baseline minus removed, plus already added)
+    const baselineAliases = this.baseline.aliases
+      .filter(a => !this.overlay.removedAliases.has(a.alias))
+      .map(a => a.alias);
+    const addedAliases = this.overlay.addedAliases.map(a => a.alias);
+    const allAliases = new Set([...baselineAliases, ...addedAliases]);
+
+    if (allAliases.has(alias.alias)) {
+      return false;
+    }
+
     this.overlay.addedAliases.push(alias);
+    return true;
   }
 
   removeCanonicalOverride(canonicalName: string): boolean {

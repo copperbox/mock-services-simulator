@@ -19,7 +19,13 @@ const VALID_ASSOCIATION_TYPES = new Set([
   'other',
 ]);
 
-export function createManifestRouter(state: ManifestState): Router {
+export interface ManifestRouterContext {
+  team: string;
+  baseUrl: string;
+  pollIntervalMs: number;
+}
+
+export function createManifestRouter(state: ManifestState, ctx?: ManifestRouterContext): Router {
   const router = Router();
 
   // GET / — current (possibly mutated) manifest
@@ -89,10 +95,27 @@ export function createManifestRouter(state: ManifestState): Router {
 
   // POST /services — service addition
   router.post('/services', (req, res) => {
-    const svc: ManifestService = req.body;
-    if (!svc || !svc.key || !svc.name) {
+    const body = req.body;
+    if (!body || !body.key || !body.name) {
       return res.status(400).json({ error: 'body must include at least "key" and "name"' });
     }
+
+    // Auto-generate endpoints from context when not provided
+    const svc: ManifestService = {
+      key: body.key,
+      name: body.name,
+      description: body.description || `${body.name} service`,
+      health_endpoint: body.health_endpoint || (ctx ? `${ctx.baseUrl}/${ctx.team}/${body.key}/health` : ''),
+      metrics_endpoint: body.metrics_endpoint || (ctx ? `${ctx.baseUrl}/${ctx.team}/${body.key}/metrics` : ''),
+      poll_interval_ms: body.poll_interval_ms ?? (ctx ? ctx.pollIntervalMs : 15000),
+    };
+
+    if (!svc.health_endpoint || !svc.metrics_endpoint) {
+      return res.status(400).json({
+        error: 'health_endpoint and metrics_endpoint must be non-empty strings',
+      });
+    }
+
     state.addService(svc);
     res.status(201).json({ ok: true, added: svc.key });
   });
@@ -146,7 +169,10 @@ export function createManifestRouter(state: ManifestState): Router {
     if (!body || !body.alias || !body.canonical_name) {
       return res.status(400).json({ error: 'body must include "alias" and "canonical_name"' });
     }
-    state.addAlias({ alias: body.alias, canonical_name: body.canonical_name });
+    const added = state.addAlias({ alias: body.alias, canonical_name: body.canonical_name });
+    if (!added) {
+      return res.status(409).json({ error: `alias "${body.alias}" already exists in this manifest` });
+    }
     res.status(201).json({ ok: true, added: body.alias });
   });
 

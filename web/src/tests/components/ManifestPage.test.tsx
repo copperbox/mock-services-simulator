@@ -9,6 +9,7 @@ const mockManifest: Manifest = {
   version: 1,
   services: [
     { key: 'user-db', name: 'User Database', health_endpoint: 'http://localhost:5000/platform/user-db/health', description: 'Stores user data', metrics_endpoint: 'http://localhost:5000/platform/user-db/metrics', poll_interval_ms: 15000 },
+    { key: 'auth-svc', name: 'Auth Service', health_endpoint: 'http://localhost:5000/platform/auth-svc/health', description: 'Handles auth', metrics_endpoint: 'http://localhost:5000/platform/auth-svc/metrics', poll_interval_ms: 15000 },
   ],
   associations: [
     { service_key: 'auth-svc', dependency_name: 'user-db', linked_service_key: 'platform/user-db', association_type: 'database' },
@@ -64,14 +65,12 @@ describe('ManifestPage', () => {
     expect(screen.getByText('Loading manifest...')).toBeInTheDocument()
   })
 
-  it('renders manifest viewer with tabs', () => {
+  it('renders service keys in accordion list', () => {
     mockedUseManifest.mockReturnValue({ current: mockManifest, baseline: mockManifest, overlay: mockOverlay, isLoading: false, error: null, overlayLoading: false })
     renderAtRoute('/teams/platform/manifest')
     expect(screen.getByText('platform manifest')).toBeInTheDocument()
-    expect(screen.getByText('Services (1)')).toBeInTheDocument()
-    expect(screen.getByText('Associations (1)')).toBeInTheDocument()
-    expect(screen.getByText('Aliases (1)')).toBeInTheDocument()
-    expect(screen.getByText('Overrides (1)')).toBeInTheDocument()
+    expect(screen.getAllByText('user-db').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('auth-svc').length).toBeGreaterThan(0)
   })
 
   it('shows no drift when baseline matches current', () => {
@@ -84,5 +83,37 @@ describe('ManifestPage', () => {
     mockedUseManifest.mockReturnValue({ current: mockManifest, baseline: mockManifest, overlay: mockOverlay, isLoading: false, error: null, overlayLoading: false })
     renderAtRoute('/teams/platform/manifest')
     expect(screen.getByText('Reset to Baseline')).toBeInTheDocument()
+  })
+
+  it('shows add service section', () => {
+    mockedUseManifest.mockReturnValue({ current: mockManifest, baseline: mockManifest, overlay: mockOverlay, isLoading: false, error: null, overlayLoading: false })
+    renderAtRoute('/teams/platform/manifest')
+    expect(screen.getByText('Add Service')).toBeInTheDocument()
+  })
+
+  it('shows aliases section with entries', () => {
+    mockedUseManifest.mockReturnValue({ current: mockManifest, baseline: mockManifest, overlay: mockOverlay, isLoading: false, error: null, overlayLoading: false })
+    renderAtRoute('/teams/platform/manifest')
+    expect(screen.getByText('Aliases')).toBeInTheDocument()
+    expect(screen.getByText('user')).toBeInTheDocument()
+  })
+
+  it('shows canonical overrides section', () => {
+    mockedUseManifest.mockReturnValue({ current: mockManifest, baseline: mockManifest, overlay: mockOverlay, isLoading: false, error: null, overlayLoading: false })
+    renderAtRoute('/teams/platform/manifest')
+    expect(screen.getByText('Canonical Overrides')).toBeInTheDocument()
+  })
+
+  it('detects drift when baseline differs from current', () => {
+    const drifted: Manifest = {
+      ...mockManifest,
+      services: [
+        ...mockManifest.services,
+        { key: 'new-svc', name: 'New Service', health_endpoint: '', description: 'Added', metrics_endpoint: '', poll_interval_ms: 15000 },
+      ],
+    }
+    mockedUseManifest.mockReturnValue({ current: drifted, baseline: mockManifest, overlay: mockOverlay, isLoading: false, error: null, overlayLoading: false })
+    renderAtRoute('/teams/platform/manifest')
+    expect(screen.queryByText('No drift detected. Manifest matches baseline.')).not.toBeInTheDocument()
   })
 })

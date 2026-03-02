@@ -19,7 +19,8 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
     body: body ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) {
-    throw new Error(`POST ${path} failed: ${res.status}`)
+    const errBody = await res.json().catch(() => null)
+    throw new Error(errBody?.error ?? `POST ${path} failed: ${res.status}`)
   }
   return res.json()
 }

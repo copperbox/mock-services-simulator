@@ -22,7 +22,11 @@ const serviceRegistry = new Map<string, VirtualService>();
 for (const assignment of teamTree.teams) {
   const baseline = buildManifest(assignment, config, serviceTeamMap);
   const manifestState = new ManifestState(baseline);
-  const manifestRouter = createManifestRouter(manifestState);
+  const manifestRouter = createManifestRouter(manifestState, {
+    team: assignment.team,
+    baseUrl: config.baseUrl,
+    pollIntervalMs: config.checkIntervalMs,
+  });
   app.use(`/${assignment.team}/manifest`, manifestRouter);
 
   for (const node of assignment.services) {

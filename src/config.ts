@@ -6,6 +6,9 @@ export interface Config {
   cacheDurationMs: number;
   refreshThresholdMs: number;
   baseUrl: string;
+  otlpPushUrl?: string;
+  otlpApiKey?: string;
+  otlpPushIntervalMs: number;
 }
 
 export function loadConfig(): Config {
@@ -18,5 +21,8 @@ export function loadConfig(): Config {
     cacheDurationMs: parseInt(process.env.CACHE_DURATION_MS || '60000', 10),
     refreshThresholdMs: parseInt(process.env.REFRESH_THRESHOLD_MS || '5000', 10),
     baseUrl: process.env.BASE_URL || `http://localhost:${port}`,
+    otlpPushUrl: process.env.OTLP_PUSH_URL || undefined,
+    otlpApiKey: process.env.OTLP_API_KEY || undefined,
+    otlpPushIntervalMs: parseInt(process.env.OTLP_PUSH_INTERVAL_MS || '30000', 10),
   };
 }

@@ -12,6 +12,7 @@ const testConfig: Config = {
   cacheDurationMs: 60000,
   refreshThresholdMs: 5000,
   baseUrl: 'http://localhost:9999', // won't be hit in unit tests
+  otlpPushIntervalMs: 30000,
 };
 
 const defaultTeam = 'platform';

@@ -11,6 +11,7 @@ const testConfig: Config = {
   cacheDurationMs: 60000,
   refreshThresholdMs: 5000,
   baseUrl: 'http://localhost:5000',
+  otlpPushIntervalMs: 30000,
 };
 
 describe('buildManifest', () => {

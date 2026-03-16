@@ -6,6 +6,7 @@ import { createVirtualService, VirtualService } from './virtual-service';
 import { buildManifest } from './manifest';
 import { ManifestState } from './manifest-state';
 import { createManifestRouter } from './manifest-router';
+import { startOtlpPusher } from './otlp-pusher';
 
 const config = loadConfig();
 const tree = generateServiceTree(config.serviceCount);
@@ -103,6 +104,9 @@ app.listen(config.port, () => {
   for (const vs of allVirtualServices) {
     vs.startMonitor();
   }
+
+  // Start OTLP pusher if configured (no-op when env vars are unset)
+  startOtlpPusher({ services: allVirtualServices, config });
 });
 
 export { app };

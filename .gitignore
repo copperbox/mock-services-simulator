@@ -1,3 +1,4 @@
 node_modules/
 .claude/
 .playwright-mcp/
+start-custom.sh

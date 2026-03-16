@@ -43,6 +43,9 @@ Team names come from a fixed pool: `platform`, `commerce`, `data-eng`, `infra`, 
 | `CHECK_INTERVAL_MS` | `15000` | Monitor check interval |
 | `CACHE_DURATION_MS` | `60000` | Monitor cache duration |
 | `REFRESH_THRESHOLD_MS` | `5000` | Monitor refresh threshold |
+| `OTLP_PUSH_URL` | *(disabled)* | Depsera OTLP endpoint URL (e.g. `https://app.depsera.com/v1/metrics`). Pusher only activates when both URL and API key are set. |
+| `OTLP_API_KEY` | *(disabled)* | Bearer token for OTLP endpoint (e.g. `dps_abc123`). |
+| `OTLP_PUSH_INTERVAL_MS` | `30000` | How often to push metrics to the OTLP endpoint (ms). |
 
 Example with custom config:
 
@@ -102,6 +105,31 @@ The response includes the full list of affected services:
 ```
 
 Failures also propagate naturally through the dependency graph via the health monitors, including across team boundaries.
+
+### OTLP Metrics Push
+
+Optionally push dependency health metrics to a [Depsera](https://github.com/copperbox/depsera)-compatible OTLP endpoint. When both `OTLP_PUSH_URL` and `OTLP_API_KEY` are set, the server periodically collects dependency status data from all virtual services and POSTs it as OTLP JSON to the configured `/v1/metrics` endpoint.
+
+```bash
+OTLP_PUSH_URL=https://app.depsera.com/v1/metrics \
+OTLP_API_KEY=dps_abc123 \
+OTLP_PUSH_INTERVAL_MS=15000 \
+npm start
+```
+
+Each virtual service becomes a separate OTLP resource (identified by `service.name`, `service.namespace`, `service.instance.id`). Its dependency health statuses are pushed as gauge metrics:
+
+| Metric | Source | Type |
+|--------|--------|------|
+| `dependency.health.status` | Status code (0=OK, 1=CRITICAL, 2=WARNING) | int |
+| `dependency.health.healthy` | Healthy flag (1=true, 0=false) | int |
+| `dependency.health.latency` | Check latency in ms | double |
+| `dependency.health.code` | Status code | int |
+| `dependency.health.check_skipped` | Skipped flag | int |
+
+Each data point carries label attributes: `dependency.name`, `dependency.type`, `dependency.impact`, `dependency.description`, `dependency.error_message`.
+
+These metric and attribute names match Depsera's default OTLP mappings, so no custom `schema_config` is needed on the Depsera side.
 
 ### Manifest Drift Testing
 
@@ -244,14 +272,16 @@ multi-api/
 │   ├── virtual-service.ts    # Factory: Router + DependencyMonitor per service
 │   ├── manifest.ts           # Builds per-team manifest JSON (with aliases & overrides)
 │   ├── manifest-state.ts     # Mutable overlay on baseline manifest for drift testing
-│   └── manifest-router.ts    # Express router for manifest drift mutation endpoints
+│   ├── manifest-router.ts    # Express router for manifest drift mutation endpoints
+│   └── otlp-pusher.ts        # Optional OTLP metrics push to Depsera
 ├── tests/
 │   ├── tree-generator.test.ts
 │   ├── team-assigner.test.ts
 │   ├── virtual-service.test.ts
 │   ├── manifest.test.ts
 │   ├── manifest-state.test.ts
-│   └── manifest-router.test.ts
+│   ├── manifest-router.test.ts
+│   └── otlp-pusher.test.ts
 ├── web/                       # Frontend dashboard
 │   ├── src/
 │   │   ├── api/client.ts     # Typed fetch wrapper for all backend endpoints
